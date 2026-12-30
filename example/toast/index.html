@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toast</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #2b2a33; }
+  canvas { display: block; margin: 0 auto; max-width: 100%; max-height: 100%; touch-action: none; }
+</style>
+<canvas id="c" width="390" height="640"></canvas>
+<script>
+// Toast: a one-minute game made to be playtested. One thing in it is unclear on purpose (see ../README.md).
+const ctx = document.getElementById('c').getContext('2d');
+const GOLD = [3.5, 6], BURNT = 8, ROUND = 60, PLATE = 3;
+let state = 'title', timeLeft, served, plate, bread, gone, last = performance.now(), wobble = 0, ring = 0;
+
+function reset() { state = 'play'; timeLeft = ROUND; served = 0; plate = 0; bread = null; gone = []; wobble = ring = 0; }
+
+function colour(s) {
+  const stops = [[0, 246, 226, 184], [GOLD[0], 222, 164, 78], [GOLD[1], 176, 104, 40], [BURNT, 44, 32, 28]];
+  for (let i = 1; i < stops.length; i++) if (s < stops[i][0]) {
+    const a = stops[i - 1], b = stops[i], k = (s - a[0]) / (b[0] - a[0]);
+    return `rgb(${[1, 2, 3].map(j => Math.round(a[j] + (b[j] - a[j]) * k))})`;
+  }
+  return 'rgb(44,32,28)';
+}
+function box(x, y, w, h, r, fill) { ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); }
+function text(s, x, y, size, fill = '#fff6e5', align = 'center') { ctx.font = `600 ${size}px system-ui, sans-serif`; ctx.fillStyle = fill; ctx.textAlign = align; ctx.fillText(s, x, y); }
+function slice(x, y, s) { box(x - 36, y - 40, 72, 76, 16, '#7a4a22'); box(x - 31, y - 35, 62, 66, 13, colour(s)); }
+
+function press(x, y) {
+  if (state !== 'play') { if (state === 'title' || timeLeft < -1) reset(); return; }
+  if (x > 95 && x < 295 && y > 190 && y < 400) {              // the toaster
+    if (!bread) { bread = 0.001; return; }
+    const good = bread >= GOLD[0] && bread < GOLD[1] + 0.8;
+    if (good && plate === PLATE) { wobble = 0.5; return; }    // no room: the toast stays in and goes on browning
+    if (good) plate++;
+    gone.push({ s: bread, t: 0, good }); bread = null;
+  } else if (Math.hypot(x - 330, y - 540) < 34) {             // the bell
+    ring = 0.4; served += plate; plate = 0;
+  }
+}
+
+function draw() {
+  ctx.fillStyle = '#4b6a78'; ctx.fillRect(0, 0, 390, 640);
+  ctx.fillStyle = '#b98a5a'; ctx.fillRect(0, 400, 390, 240); ctx.fillStyle = '#a3764a'; ctx.fillRect(0, 400, 390, 8);
+  if (state === 'title') {
+    text('Toast', 195, 150, 56); slice(195, 260, 4.5);
+    text('Serve golden toast for one minute.', 195, 352, 20); text('Click to start', 195, 480, 24); return;
+  }
+  text(String(Math.max(0, Math.ceil(timeLeft))), 24, 48, 32, '#fff6e5', 'left'); text('Served ' + served, 366, 48, 24, '#fff6e5', 'right');
+  if (bread) {
+    slice(195, 205, bread);
+    if (bread > GOLD[1]) for (let i = 0; i < 4; i++) { ctx.fillStyle = 'rgba(70,70,70,.5)'; ctx.beginPath(); ctx.arc(170 + i * 17, 140 - ((timeLeft * -40 + i * 23) % 60 + 60) % 60, 9, 0, 7); ctx.fill(); }
+  }
+  box(105, 225, 180, 165, 26, '#c9d2d6'); box(120, 222, 150, 12, 6, '#3b4247'); box(285, bread ? 320 : 262, 18, 26, 6, '#3b4247');
+  const shake = wobble > 0 ? Math.sin(wobble * 60) * 5 : 0;
+  ctx.fillStyle = '#f4f1ea'; ctx.beginPath(); ctx.ellipse(150 + shake, 566, 105, 26, 0, 0, 7); ctx.fill();
+  for (let i = 0; i < plate; i++) { box(95 + shake, 536 - i * 20, 110, 18, 8, '#7a4a22'); box(97 + shake, 535 - i * 20, 106, 12, 6, colour(4.5)); }
+  const by = ring > 0 ? Math.sin(ring * 50) * 2 : 0;          // the bell: no label and no hint, on purpose
+  box(302, 552, 56, 9, 4, '#5a4632'); ctx.fillStyle = '#d9b24a'; ctx.beginPath(); ctx.arc(330 + by, 552, 23, Math.PI, 0); ctx.fill(); box(326 + by, 522, 8, 8, 4, '#8d6f27');
+  for (const g of gone) if (g.good ? g.t < 0.25 : true) slice(g.good ? 195 - g.t * 180 : 195 + g.t * 420, 205 - Math.sin(g.t * 4) * 90 + g.t * (g.good ? 1250 : 260), g.s);
+  if (state === 'over') {
+    ctx.fillStyle = 'rgba(30,28,36,.8)'; ctx.fillRect(0, 0, 390, 640);
+    text("Time's up", 195, 250, 44); text(`You served ${served} ${served === 1 ? 'slice' : 'slices'}.`, 195, 310, 24); text('Click to play again', 195, 420, 20);
+  }
+}
+
+function frame(t) {
+  const dt = Math.min(0.1, (t - last) / 1000); last = t;
+  if (state !== 'title') timeLeft -= dt;
+  if (state === 'play') {
+    if (bread) bread += dt;
+    if (timeLeft <= 0) state = 'over';
+  }
+  wobble -= dt; ring -= dt;
+  gone = (gone || []).filter(g => (g.t += dt) < 1);
+  draw(); requestAnimationFrame(frame);
+}
+addEventListener('pointerdown', e => { const r = ctx.canvas.getBoundingClientRect(); press((e.clientX - r.left) * 390 / r.width, (e.clientY - r.top) * 640 / r.height); });
+requestAnimationFrame(frame);
+</script>
+</html>
